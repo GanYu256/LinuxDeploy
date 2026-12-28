@@ -197,6 +197,11 @@ DefaultRestartSec: float = 0.1       # official value of 100ms
 DefaultStartLimitIntervalSec: int = 10 # official value
 DefaultStartLimitBurst: int = 5        # official value
 InitLoopSleep: int = 5
+# 【性能】事件驱动 init 循环的安全网间隔（秒）。正常情况下子进程退出会通过 SIGCHLD
+# 立即唤醒循环；这个值只是"即使没有任何子进程事件，也定期做一次完整检查"的兜底，
+# 用于覆盖那些不是 init 子进程的服务（例如用户在 shell 里 systemctl start 起的）。
+# 实测：每秒空转一轮约 3.5ms（冷缓存），改成事件驱动后空闲时只阻塞在 select 上。
+EventSafetySec: float = 10.0
 MaxLockWait: int = 0 # equals DefaultMaximumTimeout
 DefaultPath: str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 ResetLocale: List[str] = ["LANG", "LANGUAGE", "LC_CTYPE", "LC_NUMERIC", "LC_TIME", "LC_COLLATE", "LC_MONETARY",
@@ -473,6 +478,25 @@ def get_PID_DIR(root: bool = False) -> str:
     else:
         return os.path.join(get_RUN(root), "run") # compat with older systemctl.py
 
+# 【性能】pwd/grp 查询缓存。glibc 的 getpwuid/getgrgid 每次都会重读 /etc/passwd /
+# /etc/group，而 init 循环里每个单位每秒都会走一遍 get_USER/get_USER_ID 之类的
+# 表达式展开（实测每轮 6 次读 /etc/passwd）。容器内的用户库在运行期不会变化，
+# 按 uid/gid 缓存是安全的（新增用户需重启容器才能生效，可接受）。
+_pwd_name_cache: Dict[int, str] = {}
+_grp_name_cache: Dict[int, str] = {}
+def get_pw_name(uid: int) -> str:
+    name = _pwd_name_cache.get(uid)
+    if name is None:
+        name = pwd.getpwuid(uid).pw_name
+        _pwd_name_cache[uid] = name
+    return name
+def get_gr_name(gid: int) -> str:
+    name = _grp_name_cache.get(gid)
+    if name is None:
+        name = grp.getgrgid(gid).gr_name
+        _grp_name_cache[gid] = name
+    return name
+
 def get_home() -> str:
     if NEVER: # pragma: no cover
         explicit = os.environ.get("HOME", "")   # >> On Unix, an initial ~ (tilde) is replaced by the
@@ -494,7 +518,7 @@ def get_USER(root: bool = False) -> str:
     if root:
         return "root"
     uid = os.geteuid()
-    return pwd.getpwuid(uid).pw_name
+    return get_pw_name(uid)
 def get_GROUP_ID(root: bool = False) -> int:
     ID = 0
     if root:
@@ -504,7 +528,7 @@ def get_GROUP(root: bool = False) -> str:
     if root:
         return "root"
     gid = os.getegid()
-    return grp.getgrgid(gid).gr_name
+    return get_gr_name(gid)
 def get_TMP(root: bool = False) -> str:
     TMP = "/tmp"
     if root:
@@ -1621,29 +1645,33 @@ class SystemctlUnitFiles:
         return None
     def load_unit_conf(self, module: Optional[str]) -> Optional[SystemctlConf]: # -> conf?
         """ read the unit file with a UnitConfParser (systemd) """
-        path = self.get_unit_file(module)
-        if not path:
+        # 【修复】原实现把 path 变量在 drop-in 循环里覆盖成 drop-in 路径，随后
+        # self._loaded_unit_conf[path] = conf 把配置存到了 drop-in 名下 —— 导致
+        # 凡是带 drop-in 的单位（例如 ssh.service.d/restartsec.conf）每次调用都
+        # 重新读文件+重新解析（实测 0.161ms vs 无 drop-in 的 0.0011ms，146 倍）。
+        # 这里改用独立的 unit_path 作缓存键。
+        unit_path = self.get_unit_file(module)
+        if not unit_path:
             return None
-        if path in self._loaded_unit_conf:
-            return self._loaded_unit_conf[path]
+        if unit_path in self._loaded_unit_conf:
+            return self._loaded_unit_conf[unit_path]
         masked = None
-        if os.path.islink(path) and os.readlink(path).startswith("/dev"):
-            masked = os.readlink(path)
+        if os.path.islink(unit_path) and os.readlink(unit_path).startswith("/dev"):
+            masked = os.readlink(unit_path)
         drop_in_files: Dict[str, str] = {}
         data = UnitConfParser()
         if not masked:
-            data.read_unit_file(path)
-            drop_in_files = self.find_drop_in_files(os.path.basename(path))
+            data.read_unit_file(unit_path)
+            drop_in_files = self.find_drop_in_files(os.path.basename(unit_path))
             # load in alphabetic order, irrespective of location
             for name in sorted(drop_in_files):
-                path = drop_in_files[name]
-                data.read_unit_file(path)
+                data.read_unit_file(drop_in_files[name])
         conf = SystemctlConf(data, module)
         conf.masked = masked
-        conf.nonloaded_path = path # if masked
+        conf.nonloaded_path = unit_path # if masked
         conf.drop_in_files = drop_in_files
         conf._root = self._root  # pylint: disable=protected-access
-        self._loaded_unit_conf[path] = conf
+        self._loaded_unit_conf[unit_path] = conf
         return conf
     def load_sysv_conf(self, module: Optional[str]) -> Optional[SystemctlConf]: # -> conf?
         """ read the unit file with a UnitConfParser (sysv) """
@@ -2938,12 +2966,18 @@ _COLOR_RED = "\033[31m"
 _COLOR_GREEN = "\033[32m"
 _COLOR_YELLOW = "\033[33m"
 
+_use_color_cache: Optional[bool] = None
 def _use_color() -> bool:
-    """是否启用颜色：终端输出且未显式禁用。"""
-    try:
-        return bool(sys.stdout.isatty()) and not os.environ.get("NO_COLOR")
-    except Exception:
-        return False
+    """是否启用颜色：终端输出且未显式禁用。
+    结果按进程缓存一次 —— 实测 init 循环里每轮会调用 11 次，每次都是一次
+    isatty() 系统调用（ENOTTY）。同一个进程内 stdout 是否终端不会变。"""
+    global _use_color_cache
+    if _use_color_cache is None:
+        try:
+            _use_color_cache = bool(sys.stdout.isatty()) and not os.environ.get("NO_COLOR")
+        except Exception:
+            _use_color_cache = False
+    return _use_color_cache
 
 def _color(text: str, code: str) -> str:
     """按 ANSI 颜色码包裹文本，非终端时原样返回。"""
@@ -6781,21 +6815,47 @@ class Systemctl:
         listen.start()
         logg.debug("[init] started listen")
         self.sysinit_status(ActiveState = "active", SubState = "running")
-        lasttime= time.monotonic()
+        # 【性能】事件驱动等待：子进程退出（SIGCHLD）→ 写入自唤醒管道 → select 立即返回，
+        # 马上做一轮检查（服务自愈从"最坏等 1 秒"变成"毫秒级"）；空闲时则阻塞在 select 上，
+        # 不再每秒空转（实测每秒醒一轮约 3.5ms，且主要是冷缓存开销，纯粹浪费）。
+        wake_r, wake_w, old_wakeup_fd = -1, -1, -1
+        wait_fds: List[int] = []
+        try:
+            wake_r, wake_w = os.pipe()
+            os.set_blocking(wake_r, False)
+            os.set_blocking(wake_w, False)
+            old_wakeup_fd = signal.set_wakeup_fd(wake_w)
+            signal.signal(signal.SIGCHLD, lambda signum, frame: None) # 只用来唤醒，回收仍在主循环做
+            wait_fds = [wake_r]
+        except Exception as e: # pylint: disable=broad-exception-caught
+            # 保险：某些环境不支持 wakeup_fd 时退化为纯定时检查（功能不变，只是检查间隔变长）
+            logg.warning("[init] event-driven wait not available, fallback to polling >> %s", e)
+            for fd in (wake_r, wake_w):
+                if fd >= 0:
+                    try: os.close(fd)
+                    except OSError: pass
+            wake_r, wake_w, old_wakeup_fd = -1, -1, -1
+            wait_fds = []
+        lasttime = time.monotonic()
         while True:
             try:
-                logg.log(DEBUG_INITLOOP, "DONE InitLoop (sleep %ss)", self.loop_sleep)
-                sleep_sec = self.loop_sleep - (time.monotonic() - lasttime)
-                if sleep_sec < MinimumYield:
-                    sleep_sec = MinimumYield
-                sleeping = sleep_sec
-                while sleeping > 2:
-                    time.sleep(1) # accept signals atleast every second
-                    sleeping = self.loop_sleep - (time.monotonic() - lasttime)
-                    if sleeping < MinimumYield:
-                        sleeping = MinimumYield
-                        break
-                time.sleep(sleeping) # remainder waits less that 2 seconds
+                now = time.monotonic()
+                # 最晚唤醒时刻：安全网到期，或某个已排期的服务重启到期（保持 RestartSec 语义）
+                timeout = max(MinimumYield, EventSafetySec - (now - lasttime))
+                if self._restart_failed_units:
+                    timeout = min(timeout, max(MinimumYield, min(self._restart_failed_units.values()) - now))
+                if self.exit_mode & EXIT_NO_PROCS_LEFT:
+                    timeout = min(timeout, max(MinimumYield, float(self.loop_sleep)))
+                sleep_sec = timeout
+                logg.log(DEBUG_INITLOOP, "DONE InitLoop (wait %ss)", sleep_sec)
+                try:
+                    if select.select(wait_fds, [], [], timeout)[0]:
+                        try:
+                            os.read(wake_r, 4096) # 清空唤醒管道里的信号字节
+                        except OSError:
+                            pass
+                except InterruptedError: # pragma: no cover (PY3 retries automatically)
+                    pass
                 lasttime = time.monotonic()
                 self.loop_lock.acquire()
                 logg.log(DEBUG_INITLOOP, "[init] NEXT (after %ss)", sleep_sec)
@@ -6837,6 +6897,20 @@ class Systemctl:
             except Exception as e: # pylint: disable=broad-exception-caught # FIXME: level up
                 logg.info("[init] interrupted >> %s", e)
                 raise
+        # 还原信号唤醒设置并释放自唤醒管道
+        try:
+            signal.set_wakeup_fd(old_wakeup_fd)
+        except (ValueError, OSError): # pragma: no cover
+            pass
+        try:
+            signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+        except (ValueError, OSError): # pragma: no cover
+            pass
+        try:
+            os.close(wake_r)
+            os.close(wake_w)
+        except OSError: # pragma: no cover
+            pass
         self.sysinit_status(ActiveState = None, SubState = "degraded")
         try:
             self.loop_lock.release() # may be already unlocked here
