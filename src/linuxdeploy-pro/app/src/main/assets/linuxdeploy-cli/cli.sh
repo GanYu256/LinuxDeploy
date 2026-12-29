@@ -1,14 +1,14 @@
 #!/bin/bash
 ################################################################################
 #
-# Linux Deploy CLI 4.1.21
+# Linux Deploy CLI 4.1.22
 # 维护：GanYu256
 # 说明：本版本为全面重构，命令层重设计、无配置锁（统一 -c 指定配置）、全中文注释与日志。
 # 基线：app 锁定版 79924f593556（原 VERSION 2.5.1）
 #
 ################################################################################
 
-VERSION="4.1.21"
+VERSION="4.1.22"
 
 ################################################################################
 # 公共工具
@@ -787,12 +787,10 @@ config_delete()
         purge="true"
     fi
 
-    # 读取该配置的容器目录
-    conf_file chroot_dir
+    # 读取该配置的容器目录与目标路径（卸载挂载时 container_umount 需要 TARGET_PATH）
     local conf_file=$(config_file_of "${name}")
-    local chroot_dir=""
     if [ -e "${conf_file}" ]; then
-        eval $(grep '^CHROOT_DIR=' "${conf_file}")
+        eval $(grep -E '^(CHROOT_DIR|TARGET_PATH)=' "${conf_file}")
     fi
 
     msg "即将删除配置: ${name}"
@@ -801,6 +799,14 @@ config_delete()
         msg "警告: --purge 将连同容器目录一起删除: ${CHROOT_DIR}"
         confirm_yes "确认删除配置及容器目录？" || { msg "已取消。"; return 1; }
         if [ -n "${CHROOT_DIR}" ] && [ -d "${CHROOT_DIR}" ]; then
+            if container_mounted; then
+                msg "容器仍有挂载，正在卸载 ..."
+                container_umount || true
+            fi
+            if container_mounted; then
+                msg "无法卸载容器挂载，已取消删除（避免误删宿主挂载内容）"
+                return 1
+            fi
             rm -rf "${CHROOT_DIR}"
             msg "已删除容器目录: ${CHROOT_DIR}"
         fi
@@ -1020,9 +1026,63 @@ component_dir()
 ################################################################################
 
 # 判断容器是否已挂载
+# 注意：目录型容器的根目录本身通常不是挂载点，必须同时检查其下的
+# /dev、/proc、/sys 等子挂载；否则部署收尾会漏卸，下一次清空目标目录
+# 时 find 会沿着 bind mount 删到宿主机（2026-12-30 k20pro 事故）。
 container_mounted()
 {
-    is_mounted "${CHROOT_DIR}"
+    is_mounted "${CHROOT_DIR}" && return 0
+    awk -v root="${CHROOT_DIR%/}/" \
+        'index($2, root) == 1 { found = 1 } END { exit !found }' /proc/mounts
+}
+
+# 卸载容器目录下的全部挂载（子树优先，最后根挂载）。
+# 用于 deploy 清空、config delete --purge 等破坏性操作前的保护。
+# 返回 0 表示已无挂载；返回 1 表示仍有残留，调用方必须停止删除。
+unmount_chroot_mounts()
+{
+    local root="${CHROOT_DIR%/}"
+    local parts part name i
+    [ -n "${root}" ] || return 1
+
+    # 先子后父：sort -r 让更长的子挂载路径排在前面
+    parts=$(awk -v root="${root}/" 'index($2, root) == 1 { print $2 }' /proc/mounts | sort -r)
+    for part in ${parts}
+    do
+        name=$(printf '%s' "${part}" | sed "s|^${root}/*|/|g")
+        msg -n "${name} ... "
+        for i in 1 2 3
+        do
+            umount "${part}" 2>/dev/null && break
+            sleep 1
+        done
+        if is_mounted "${part}"; then
+            msg "失败"
+        else
+            msg "完成"
+        fi
+    done
+
+    # 镜像/分区容器的根挂载
+    if is_mounted "${root}"; then
+        msg -n "/ ... "
+        for i in 1 2 3
+        do
+            umount "${root}" 2>/dev/null && break
+            sleep 1
+        done
+        if is_mounted "${root}"; then
+            msg "失败"
+        else
+            msg "完成"
+        fi
+    fi
+
+    is_mounted "${root}" && return 1
+    if awk -v root="${root}/" 'index($2, root) == 1 { found = 1 } END { exit !found }' /proc/mounts; then
+        return 1
+    fi
+    return 0
 }
 
 # 文件系统检查（仅对 file/partition 类型的容器有效）
@@ -1314,27 +1374,10 @@ container_umount()
     kill_pids ${pids}; is_ok "失败" "完成"
 
     msg "正在卸载分区: "
-    local is_mnt=0
-    local mask
-    for mask in '.*' '*'
-    do
-        local parts=$(cat /proc/mounts | awk '{print $2}' | grep "^${CHROOT_DIR%/}/${mask}$" | sort -r)
-        local part
-        for part in ${parts}
-        do
-            local part_name=$(echo ${part} | sed "s|^${CHROOT_DIR%/}/*|/|g")
-            msg -n "${part_name} ... "
-            local i
-            for i in 1 2 3
-            do
-                umount ${part} && break
-                sleep 1
-            done
-            is_ok "失败" "完成"
-            is_mnt=1
-        done
-    done
-    [ "${is_mnt}" -eq 1 ]; is_ok " ...没有已挂载分区"
+    if ! unmount_chroot_mounts; then
+        msg "仍有容器挂载未能卸载，请检查占用后重试"
+        return 1
+    fi
 
     # 释放 loop 设备
     local loop
@@ -2363,10 +2406,23 @@ deploy)
         # 清空目录内容（保留目录本身）：清除半截 debootstrap 缓存/残留，
         # 避免脏目录复用损坏缓存导致"光速报错"（强制部署 = 清空后全新部署）
         if [ -n "${CHROOT_DIR}" ] && [ "${CHROOT_DIR}" != "/" ]; then
+            # 清空前必须卸载容器子挂载（/dev、/proc、/sys 等）。否则 find 会
+            # 顺着 bind mount 进入宿主 /dev 并删除宿主机设备节点。
+            if container_mounted; then
+                msg "检测到容器仍有残留挂载，正在卸载 ..."
+                container_umount || true
+            fi
+            if container_mounted; then
+                msg "无法卸载容器残留挂载，已取消部署（避免清空宿主挂载内容）"
+                exit 1
+            fi
             msg "正在清空目标目录: ${CHROOT_DIR}"
-            find "${CHROOT_DIR}" -mindepth 1 -delete 2>/dev/null || {
-                rm -rf "${CHROOT_DIR:?}/"* "${CHROOT_DIR:?}/".[!.]* 2>/dev/null || true
-            }
+            # -xdev：即使仍遗漏挂载，也不跨文件系统删除；失败直接中止，
+            # 不再回退到会穿越挂载点的 rm -rf。
+            if ! find "${CHROOT_DIR}" -mindepth 1 -xdev -delete; then
+                msg "清空目标目录失败，已取消部署（避免误删挂载内容）"
+                exit 1
+            fi
         fi
     fi
 

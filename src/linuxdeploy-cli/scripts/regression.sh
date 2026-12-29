@@ -25,6 +25,12 @@ check "mksh 兼容：无 local var=\"\$@\" 多参数丢失写法" \
   "! grep -rnE '^[[:space:]]*local [A-Za-z_][A-Za-z0-9_]*=\"\$@\"' cli.sh include"
 check "statx shim 不向宿主 chroot 导出 LD_PRELOAD" \
   "! grep -q 'export LD_PRELOAD=\"\${shim_lib}\"' cli.sh"
+check "清空目标目录不跨挂载点（-xdev）" \
+  "grep -q 'mindepth 1 -xdev -delete' cli.sh"
+check "清空前卸载残留挂载" \
+  "grep -q '检测到容器仍有残留挂载' cli.sh"
+check "container_mounted 检查子挂载" \
+  "grep -q 'index(\$2, root) == 1' cli.sh"
 
 # 2. 基本命令可用（帮助/列表；无配置锁，容器操作统一 -c 指定）
 check "help" "./cli.sh --help"

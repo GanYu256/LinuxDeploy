@@ -1,4 +1,4 @@
-# LinuxDeploy-Pro 4.1.21（Android 前端）
+# LinuxDeploy-Pro 4.1.22（Android 前端）
 
 LinuxDeploy Android 前端：Kotlin + Jetpack Compose + Miuix（HyperOS 风格）。
 CLI（`../linuxdeploy-cli`）为唯一数据源，前端通过 `su -c` 调用 `cli.sh` 执行
@@ -17,7 +17,7 @@ CLI（`../linuxdeploy-cli`）为唯一数据源，前端通过 `su -c` 调用 `c
 - 镜像管理：`resize` 调整 ext4 镜像大小（CLI 内置 e2fsck/resize2fs）
 - 随包资源：assets/linuxdeploy-cli（cli.sh + include + tools/busybox、wget、
   resize2fs、e2fsck、mke2fs、pkgdetails + statx_shim_arm64.so），
-  EXTRACT_MARKER 4.1.21 按需重装
+  EXTRACT_MARKER 4.1.22 按需重装
 - 开机自启：BootReceiver 在系统启动后按自启配置列表逐个 start；
   容器卡菜单提供自启开关，删除配置/容器时自动清除自启条目
 - 运行状态：基于 CLI `status --json` 的 running（ldstatus 标记进程）与 mounted

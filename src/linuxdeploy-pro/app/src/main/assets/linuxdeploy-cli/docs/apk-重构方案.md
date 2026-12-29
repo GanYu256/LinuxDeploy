@@ -1,6 +1,6 @@
 # LinuxDeploy-Pro APK 前端设计说明
 
-> 状态：已实施 | 当前版本：4.1.21 | 关联：CLI（本工作区 src/linuxdeploy-cli）
+> 状态：已实施 | 当前版本：4.1.22 | 关联：CLI（本工作区 src/linuxdeploy-cli）
 > 目标：Miuix/HyperOS 风格 UI，适配 Android 16 特性，支持无障碍，全中文界面与日志
 
 ## 一、导航结构
