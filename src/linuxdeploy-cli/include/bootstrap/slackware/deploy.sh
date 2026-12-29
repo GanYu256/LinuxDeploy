@@ -23,7 +23,7 @@ fi
 
 slackpkg_install()
 {
-    local packages="$@"
+    local packages="$*"
     [ -n "${packages}" ] || return 1
     (set -e
         chroot_exec -u root "yes | slackpkg -checkgpg=off -batch=on -default_answer=y update" || true

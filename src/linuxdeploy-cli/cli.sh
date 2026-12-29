@@ -1,14 +1,14 @@
 #!/bin/bash
 ################################################################################
 #
-# Linux Deploy CLI 4.1.20
+# Linux Deploy CLI 4.1.21
 # 维护：GanYu256
 # 说明：本版本为全面重构，命令层重设计、无配置锁（统一 -c 指定配置）、全中文注释与日志。
 # 基线：app 锁定版 79924f593556（原 VERSION 2.5.1）
 #
 ################################################################################
 
-VERSION="4.1.20"
+VERSION="4.1.21"
 
 ################################################################################
 # 公共工具
@@ -261,7 +261,7 @@ ldstatus_running()
 # 先 TERM，等 1 秒，再对残留进程 KILL。
 kill_pids()
 {
-    local items="$@"
+    local items="$*"
     local item pid
     # 第一轮：对所有存活 pid 发 TERM（不逐进程 sleep）
     for item in ${items}
@@ -294,7 +294,7 @@ kill_pids()
 # 删除文件列表
 remove_files()
 {
-    local files="$@"
+    local files="$*"
     file
     for file in ${files}
     do
@@ -305,7 +305,7 @@ remove_files()
 # 创建目录列表
 make_dirs()
 {
-    local dirs="$@"
+    local dirs="$*"
     local dir
     for dir in ${dirs}
     do
@@ -317,9 +317,10 @@ make_dirs()
 # 容器内执行
 ################################################################################
 
-# 构建期 statx 兼容层：LD_PRELOAD shim（statx_shim.c）拦截 libc statx()，
-# 为缺少 STATX_MNT_ID 的旧内核补齐该掩码位。只影响构建期子进程，
-# 部署结束后从容器中移除。
+# 构建期 statx 兼容层：LD_PRELOAD shim 拦截 libc statx()，
+# 为缺少 STATX_MNT_ID 的旧内核补齐该掩码位。优先使用随 CLI 内置的
+# statx_shim_arm64.so（宿主无需 gcc），缺失时才回退到用宿主 gcc 现场编译。
+# 只影响构建期子进程，部署结束后从容器中移除。
 # 判断当前内核是否需要 statx 兼容层（仅 arm64 + 内核 < 5.8）
 kernel_need_statx_shim()
 {
@@ -337,17 +338,24 @@ kernel_need_statx_shim()
     return 1
 }
 
-# 编译 statx 兼容层到临时目录（幂等，编译产物可跨部署复用）
+# 准备 statx 兼容层（幂等，产物可跨部署复用）
+# 优先使用随 CLI 内置的 arm64 预编译产物，宿主没有 gcc 也能启用；
+# 仅在产物缺失时才回退到 statx_shim.c 现场编译。
 statx_shim_ensure_compiled()
 {
     [ -n "${STATX_SHIM_SO}" ] && [ -f "${STATX_SHIM_SO}" ] && return 0
+    local prebuilt="${ENV_DIR}/statx_shim_arm64.so"
+    if [ -r "${prebuilt}" ] && [ -s "${prebuilt}" ]; then
+        STATX_SHIM_SO="${prebuilt}"
+        return 0
+    fi
     local src="${ENV_DIR}/statx_shim.c"
     if [ ! -f "${src}" ]; then
         msg "[跳过] 缺少 statx 兼容层源码: ${src}"
         return 1
     fi
     if ! command -v gcc >/dev/null 2>&1; then
-        msg "[跳过] 宿主未安装 gcc，无法编译 statx 兼容层（旧内核 + systemd≥260 时 Kali 等构建可能失败）"
+        msg "[跳过] 未找到内置 statx 兼容层且宿主未安装 gcc，无法启用（旧内核 + systemd≥260 时构建可能失败）"
         return 1
     fi
     local out="${TEMP_DIR}/statx_shim.so"
@@ -404,8 +412,8 @@ statx_shim_prepare()
 # 用法：chroot_exec [-u 用户] 命令 [参数...]
 chroot_exec()
 {
-    # 清理可能干扰容器执行的环境变量
-    unset TMP TEMP TMPDIR LD_DEBUG
+    # 清理可能干扰容器执行的环境变量（LD_PRELOAD 绝不能留给宿主 chroot）
+    unset TMP TEMP TMPDIR LD_DEBUG LD_PRELOAD
     local path="${PATH}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     local username=""
     # 构建期 statx 兼容层注入开关：仅当部署流程把 shim 装进容器后才生效
@@ -434,13 +442,14 @@ chroot_exec()
         fi
     else
         if [ -n "${shim_preload}" ]; then
-            # 导出变量让 chroot 内进程继承（ld.so 会在容器内解析该路径），
-            # 只对本次 chroot 生效，执行完立即撤销
-            export LD_PRELOAD="${shim_lib}"
-            PATH="${path}" chroot ${METHOD_OPTIONS} "${CHROOT_DIR}" "$@" 3>&-
-            local rc=$?
-            unset LD_PRELOAD
-            return ${rc}
+            # 不能在宿主 export LD_PRELOAD：Android 的 chroot 是 bionic 二进制，
+            # 会在启动容器前就去找宿主上不存在的 /usr/lib/linuxdeploy/statx-shim.so，
+            # 报 "CANNOT LINK EXECUTABLE chroot"。改为在容器内 /bin/sh 里设置
+            # 环境后再 exec，并保留原始参数边界。
+            PATH="${path}" chroot ${METHOD_OPTIONS} "${CHROOT_DIR}" \
+                /bin/sh -c 'LD_PRELOAD="$1"; export LD_PRELOAD; shift; exec "$@"' \
+                sh "${shim_lib}" "$@" 3>&-
+            return $?
         fi
         # 用 "$@" 保持参数边界，避免命令串被二次解析。
         PATH="${path}" chroot ${METHOD_OPTIONS} "${CHROOT_DIR}" "$@" 3>&-
@@ -521,7 +530,7 @@ params_parse()
 # 检查必填参数是否齐全
 params_check()
 {
-    local params_list="$@"
+    local params_list="$*"
     local key val params_lost
     for key in ${params_list}
     do
@@ -864,7 +873,7 @@ config_import()
 # 判断组件是否与当前发行版/架构/代号兼容
 component_is_compatible()
 {
-    local target="$@"
+    local target="$*"
     [ -n "${target}" ] || return 0
     local item
     for item in ${target}
@@ -896,9 +905,11 @@ component_is_exclude()
 }
 
 # 递归解析组件依赖，按依赖顺序输出组件列表
+# 注意：Android 的 sh 是 mksh，local var="$@" 只会保留首个参数；组件列表统一用
+# "$*" 拼成空格分隔字符串，否则 deploy 的 bootstrap/core/init 等多个组件会被丢掉。
 component_depends()
 {
-    local components="$@"
+    local components="$*"
     [ -n "${components}" ] || return 0
     # 递归解析必须全部用 local，否则内层调用会覆盖外层循环变量 component
     local component conf_file TARGET DEPENDS
@@ -932,7 +943,7 @@ component_depends()
 # 执行组件动作（安装/配置/启动/停止/状态）
 component_exec()
 {
-    local components="$@"
+    local components="$*"
     if [ "${WITHOUT_DEPENDS}" != "true" ]; then
         components=$(IGNORE_DEPENDS=" " component_depends ${components})
     fi
@@ -978,7 +989,7 @@ component_exec()
 # 列出组件（默认仅当前发行版兼容的）
 component_list()
 {
-    local components="$@"
+    local components="$*"
     local component output DESC
     if [ -z "${components}" ]; then
         components=$(cd "${INCLUDE_DIR}" && find . -type f -name "deploy.conf" | while read f

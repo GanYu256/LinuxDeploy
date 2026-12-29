@@ -21,6 +21,10 @@ echo "== CLI 4.0 回归自检 =="
 
 # 1. 语法
 check "bash 语法" "bash -n cli.sh"
+check "mksh 兼容：无 local var=\"\$@\" 多参数丢失写法" \
+  "! grep -rnE '^[[:space:]]*local [A-Za-z_][A-Za-z0-9_]*=\"\$@\"' cli.sh include"
+check "statx shim 不向宿主 chroot 导出 LD_PRELOAD" \
+  "! grep -q 'export LD_PRELOAD=\"\${shim_lib}\"' cli.sh"
 
 # 2. 基本命令可用（帮助/列表；无配置锁，容器操作统一 -c 指定）
 check "help" "./cli.sh --help"

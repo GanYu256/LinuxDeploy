@@ -36,7 +36,7 @@ BASE_EXCLUDE_PACKAGES="init,systemd-sysv"
 # apt 安装辅助函数：更新索引并静默安装指定包
 apt_install()
 {
-    local packages="$@"
+    local packages="$*"
     [ -n "${packages}" ] || return 1
     (set -e
         log_exec chroot_exec -u root apt-get update -yq

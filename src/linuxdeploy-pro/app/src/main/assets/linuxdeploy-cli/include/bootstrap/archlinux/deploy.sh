@@ -32,7 +32,7 @@ fi
 
 pacman_install()
 {
-    local packages="$@"
+    local packages="$*"
     [ -n "${packages}" ] || return 1
     (set -e
         #rm -f ${CHROOT_DIR}/var/lib/pacman/db.lck || true

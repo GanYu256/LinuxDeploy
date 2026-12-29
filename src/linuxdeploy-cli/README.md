@@ -1,4 +1,4 @@
-# Linux Deploy CLI 4.1.15
+# Linux Deploy CLI 4.1.21
 
 > 维护：GanYu256 | 全中文日志 | 无配置锁（统一 -c 指定配置） | 只维护 arm64
 
@@ -13,7 +13,7 @@ Linux Deploy CLI 是 LinuxDeploy-Pro 的命令行工具，提供 chroot 容器�
 - 基线：app 锁定版 `79924f593556`（VERSION 2.5.1）
 - 4.0：全面重构——命令层重设计、安全护栏、中文日志
 - 4.1.x：无配置锁（统一 -c 指定配置）、运行状态检测改为容器内 ldstatus 标记进程
-  与配置侧锚点（跨命名空间可靠）、systemctl 初始化模式、版本号统一（当前 4.1.15）
+  与配置侧锚点（跨命名空间可靠）、systemctl 初始化模式、版本号统一（当前 4.1.21）
 - 设计文档：[docs/设计说明.md](docs/设计说明.md)
 
 ## 环境要求
@@ -21,8 +21,9 @@ Linux Deploy CLI 是 LinuxDeploy-Pro 的命令行工具，提供 chroot 容器�
 - Android 手机 + root（chroot 需要 root 权限）
 - 架构：**仅 arm64**（x86 / arm32 不维护）
 - 内核：4.x 即可；旧内核（如 4.19）已通过构建期 statx 兼容层验证
-- 依赖工具：`wget`、`curl`、`ar`、`tar`、`xz`、`zstd`、`dpkg-deb`、`gcc`
-  （编译 statx 兼容层时需要，见 [docs/statx-shim.md](docs/statx-shim.md)）
+- 依赖工具：`wget`、`curl`、`ar`、`tar`、`xz`、`zstd`、`dpkg-deb`
+  （`gcc` 不再是必需：statx 兼容层已随 CLI 内置 arm64 预编译产物，仅在产物
+  缺失时才回退到现场编译，见 [docs/statx-shim.md](docs/statx-shim.md)）
 - debootstrap：官方 1.0.144（已内置在 `include/bootstrap/debian/debootstrap/`）
 
 ## 快速开始
@@ -102,7 +103,24 @@ rootfs 命令:
 
 ## 变更日志
 
-### 4.1.13（2026-08，当前主线）
+### 4.1.21（2026-12，当前主线）
+
+- 内置 statx 兼容层 `statx_shim_arm64.so`，部署旧内核容器不再要求宿主安装 gcc
+- 预编译产物仅依赖 `GLIBC_2.17`，保持对 Debian/Ubuntu/Kali 等 glibc 容器的兼容
+- 新增 `scripts/build-statx-shim.sh` 用于重建并校验内置产物
+- 修复 Android mksh 下 `local var="$@"` 只取首个参数的问题，部署/启动的组件列表
+  不再丢失（`bootstrap/debian`、`core` 等组件可正常执行）
+- statx 兼容层改为在容器内设置 `LD_PRELOAD`，修复 Android bionic 宿主执行
+  `chroot` 时链接失败（`CANNOT LINK EXECUTABLE "chroot"`）
+- 版本号统一为 4.1.21（cli.sh VERSION 与 App versionName/EXTRACT_MARKER 一致）
+
+### 4.1.20（2026-11）
+
+- systemctl 常驻 init 改为事件驱动等待（SIGCHLD + select），空闲时不再每秒空转
+- systemctl 增加 pwd/grp、drop-in、颜色判断缓存，修复 drop-in 单位缓存键错误
+- systemctl 拆为启动垫片 + 实现模块，启用 Python 字节码缓存，降低客户端调用开销
+
+### 4.1.13（2026-08）
 
 - 版本号统一为 4.1.13（cli.sh VERSION 与 App versionName/EXTRACT_MARKER 一致）
 - 运行状态检测：新增 `core/ldstatus` 组件，容器内标记进程跨命名空间可靠判定
@@ -217,6 +235,8 @@ linuxdeploy/               项目根
 │   ├── include/           组件库
 │   ├── tmp/               临时文件
 │   ├── statx_shim.c       构建期 statx 兼容层源码
+│   ├── statx_shim_arm64.so 内置的 statx 兼容层（宿主无需 gcc）
+│   ├── scripts/build-statx-shim.sh  重建并校验内置兼容层
 │   └── docs/              设计文档
 ├── builds/                容器部署目录（按配置名隔离）
 ├── cache/                 下载缓存（debootstrap 上游等）
@@ -229,7 +249,7 @@ linuxdeploy/               项目根
 - 全部日志输出为中文（变量、路径等保持原样）；
 - 所有输出统一走 `msg()` 函数，便于 APK 前端解析；
 - 需要详细输出时加 `-d`（调试模式），跟踪执行流程用 `-t`；
-- 构建日志与 statx 编译日志见 `tmp/` 与项目 `logs/`。
+- 构建日志与 statx 回退编译日志见 `tmp/` 与项目 `logs/`。
 
 ## 已知限制
 

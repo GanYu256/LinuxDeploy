@@ -25,7 +25,7 @@ fi
 
 yum_install()
 {
-    local packages="$@"
+    local packages="$*"
     [ -n "${packages}" ] || return 1
     (set -e
         chroot_exec -u root yum install ${packages} --nogpgcheck --skip-broken -y
@@ -36,7 +36,7 @@ yum_install()
 
 yum_groupinstall()
 {
-    local groupname="$@"
+    local groupname="$*"
     [ -n "${groupname}" ] || return 1
     (set -e
         chroot_exec -u root yum groups install ${groupname} --nogpgcheck --skip-broken -y

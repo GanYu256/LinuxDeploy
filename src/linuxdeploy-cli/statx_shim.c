@@ -34,7 +34,6 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -102,7 +101,17 @@ static int shim_mnt_id_from_fd(int fd, uint64_t *out)
     if (*p < '0' || *p > '9')
         return -1;
 
-    *out = (uint64_t)strtoull(p, NULL, 10);
+    /* 手工解析十进制：glibc 2.38+ 会把 strtoull 重定向到
+     * __isoc23_strtoull（GLIBC_2.38），内置兼容层需要在旧容器也能加载，
+     * 这里不引入任何新符号，保持对 GLIBC_2.17（arm64 基线）的依赖。 */
+    {
+        uint64_t value = 0;
+        while (*p >= '0' && *p <= '9') {
+            value = value * 10 + (uint64_t)(*p - '0');
+            p++;
+        }
+        *out = value;
+    }
     return 0;
 }
 
