@@ -34,16 +34,17 @@ BASE_INCLUDE_PACKAGES="locales,sudo,man-db,python3,fish"
 BASE_EXCLUDE_PACKAGES="init,systemd-sysv"
 
 # apt 安装辅助函数：更新索引并静默安装指定包
+# 注意：本函数在 do_install（被 component_exec 以 "do_install && do_configure"
+# 的 && 列表调用）里执行。mksh 在 && 列表上下文中会忽略函数内部的 set -e，
+# 这里必须逐条显式检查，否则 apt 失败会被静默当成成功。
 apt_install()
 {
     local packages="$*"
     [ -n "${packages}" ] || return 1
-    (set -e
-        log_exec chroot_exec -u root apt-get update -yq
-        log_exec chroot_exec -u root "DEBIAN_FRONTEND=noninteractive apt-get install -yfq --no-install-recommends ${packages}"
-        log_exec chroot_exec -u root apt-get clean
-    exit 0)
-    return $?
+    log_exec chroot_exec -u root apt-get update -yq || return 1
+    log_exec chroot_exec -u root "DEBIAN_FRONTEND=noninteractive apt-get install -yfq --no-install-recommends ${packages}" || return 1
+    log_exec chroot_exec -u root apt-get clean || return 1
+    return 0
 }
 
 # 确保容器内核心虚拟文件系统可用

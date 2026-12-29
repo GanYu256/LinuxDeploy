@@ -31,6 +31,10 @@ check "清空前卸载残留挂载" \
   "grep -q '检测到容器仍有残留挂载' cli.sh"
 check "container_mounted 检查子挂载" \
   "grep -q 'index(\$2, root) == 1' cli.sh"
+check "chroot_exec 使用子 shell 隔离环境" \
+  "grep -A3 '^chroot_exec()' cli.sh | grep -q '^('"
+check "apt_install 显式传播失败" \
+  "grep -q 'apt-get install.*|| return 1' include/bootstrap/debian/deploy.sh"
 
 # 2. 基本命令可用（帮助/列表；无配置锁，容器操作统一 -c 指定）
 check "help" "./cli.sh --help"

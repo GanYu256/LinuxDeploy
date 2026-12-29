@@ -1,14 +1,14 @@
 #!/bin/bash
 ################################################################################
 #
-# Linux Deploy CLI 4.1.22
+# Linux Deploy CLI 4.1.23
 # 维护：GanYu256
 # 说明：本版本为全面重构，命令层重设计、无配置锁（统一 -c 指定配置）、全中文注释与日志。
 # 基线：app 锁定版 79924f593556（原 VERSION 2.5.1）
 #
 ################################################################################
 
-VERSION="4.1.22"
+VERSION="4.1.23"
 
 ################################################################################
 # 公共工具
@@ -410,8 +410,11 @@ statx_shim_prepare()
 
 # 在 chroot 容器内执行命令
 # 用法：chroot_exec [-u 用户] 命令 [参数...]
+# 注意：整个函数体用子 shell 包起来，unset TMP/TMPDIR/LD_PRELOAD 只作用于
+# 本次 chroot 调用，不能污染调用方 shell；否则后续 log_exec 的 mktemp 会因
+# TMPDIR 丢失而失败（2026-12-30 k20pro extra/ssh 未安装 sshd 的原因）。
 chroot_exec()
-{
+(
     # 清理可能干扰容器执行的环境变量（LD_PRELOAD 绝不能留给宿主 chroot）
     unset TMP TEMP TMPDIR LD_DEBUG LD_PRELOAD
     local path="${PATH}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -449,12 +452,11 @@ chroot_exec()
             PATH="${path}" chroot ${METHOD_OPTIONS} "${CHROOT_DIR}" \
                 /bin/sh -c 'LD_PRELOAD="$1"; export LD_PRELOAD; shift; exec "$@"' \
                 sh "${shim_lib}" "$@" 3>&-
-            return $?
         fi
         # 用 "$@" 保持参数边界，避免命令串被二次解析。
         PATH="${path}" chroot ${METHOD_OPTIONS} "${CHROOT_DIR}" "$@" 3>&-
     fi
-}
+)
 
 ################################################################################
 # 参数系统
