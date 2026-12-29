@@ -1,4 +1,4 @@
-# LinuxDeploy-Pro 4.1.23（Android 前端）
+# LinuxDeploy-Pro 4.1.24（Android 前端）
 
 LinuxDeploy Android 前端：Kotlin + Jetpack Compose + Miuix（HyperOS 风格）。
 CLI（`../linuxdeploy-cli`）为唯一数据源，前端通过 `su -c` 调用 `cli.sh` 执行
@@ -12,12 +12,14 @@ CLI（`../linuxdeploy-cli`）为唯一数据源，前端通过 `su -c` 调用 `c
   （部署 / 启停 / 进入终端 / 导入导出 / 镜像 resize / 删除）
 - CLI 接入：`CliManager` 执行 cli.sh 子进程，`--json` 协议解析，配置持久化
   以 CLI 为唯一数据源（编辑 = config edit 合并更新，保留用户配置）
+- 自动中文环境：配置页“语言环境”开关默认开启，部署后生成并切换
+  `zh_CN.UTF-8` / `en_US.UTF-8`（Debian/Ubuntu/Kali）
 - 日志页：尾随 CLI 生成的日志文件，终端大窗口可跨行复制
 - 内置终端：容器 shell 会话
 - 镜像管理：`resize` 调整 ext4 镜像大小（CLI 内置 e2fsck/resize2fs）
 - 随包资源：assets/linuxdeploy-cli（cli.sh + include + tools/busybox、wget、
   resize2fs、e2fsck、mke2fs、pkgdetails + statx_shim_arm64.so），
-  EXTRACT_MARKER 4.1.23 按需重装
+  EXTRACT_MARKER 4.1.24 按需重装
 - 开机自启：BootReceiver 在系统启动后按自启配置列表逐个 start；
   容器卡菜单提供自启开关，删除配置/容器时自动清除自启条目
 - 运行状态：基于 CLI `status --json` 的 running（ldstatus 标记进程）与 mounted

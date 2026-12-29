@@ -151,6 +151,9 @@ fun ConfigScreen(
         )
     }
 
+    // 自动中文环境：默认开启；旧配置无 ZH_CN 时也按开启处理
+    var zhCn by rememberSaveable(initial?.zhCn) { mutableStateOf(initial?.zhCn ?: true) }
+
     // 初始化系统：sysv（默认，启动时执行 /etc/rcN.d 的 S 脚本）/ run-parts（自定义脚本目录）
     var initSystem by rememberSaveable(initial?.init) { mutableStateOf(initial?.init ?: "sysv") }
     val initLevelState = rememberTextFieldState(initial?.initLevel ?: "3")
@@ -427,6 +430,25 @@ fun ConfigScreen(
                 }
             }
 
+            // ===== 语言环境 =====
+            GroupTitle("语言环境")
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.defaultColors(
+                    color = MiuixTheme.colorScheme.background,
+                    contentColor = MiuixTheme.colorScheme.onSurface,
+                ),
+            ) {
+                Column {
+                    SwitchPreference(
+                        checked = zhCn,
+                        onCheckedChange = { zhCn = it },
+                        title = "部署后自动切换中文",
+                        summary = "生成 zh_CN.UTF-8 / en_US.UTF-8，写入 LANG、LANGUAGE、LC_ALL（Debian/Ubuntu/Kali）",
+                    )
+                }
+            }
+
             // ===== 初始化系统 =====
             GroupTitle("初始化系统")
             Card(
@@ -572,6 +594,7 @@ fun ConfigScreen(
                             sshEnabled = sshEnabled,
                             sshPort = sshPortState.text.toString().trim().ifBlank { "22" },
                             password = passwordState.text.toString().ifBlank { "changeme" },
+                            zhCn = zhCn,
                             components = buildComponents(),
                             init = initSystem,
                             initLevel = initLevelState.text.toString().trim().ifBlank { "3" },

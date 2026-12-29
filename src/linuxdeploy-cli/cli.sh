@@ -1,14 +1,14 @@
 #!/bin/bash
 ################################################################################
 #
-# Linux Deploy CLI 4.1.23
+# Linux Deploy CLI 4.1.24
 # 维护：GanYu256
 # 说明：本版本为全面重构，命令层重设计、无配置锁（统一 -c 指定配置）、全中文注释与日志。
 # 基线：app 锁定版 79924f593556（原 VERSION 2.5.1）
 #
 ################################################################################
 
-VERSION="4.1.23"
+VERSION="4.1.24"
 
 ################################################################################
 # 公共工具
@@ -688,7 +688,7 @@ config_create()
     [ -e "${conf_file}" ] && { msg "配置已存在: ${name}"; return 1; }
 
     # 重置全部配置键，避免继承当前配置的旧值
-    unset DISTRIB ARCH SUITE INCLUDE METHOD CHROOT_DIR TARGET_PATH SOURCE_PATH USER_NAME USER_PASSWORD EXTRA_PACKAGES USER_GROUPS MOUNTS SSH_PORT GRAPHICS TARGET_TYPE DISK_SIZE FS_TYPE DNS LOCALE HOST_NAME INIT INIT_LEVEL INIT_PATH
+    unset DISTRIB ARCH SUITE INCLUDE METHOD CHROOT_DIR TARGET_PATH SOURCE_PATH USER_NAME USER_PASSWORD EXTRA_PACKAGES USER_GROUPS MOUNTS SSH_PORT GRAPHICS TARGET_TYPE DISK_SIZE FS_TYPE DNS LOCALE HOST_NAME INIT INIT_LEVEL INIT_PATH ZH_CN
     # 先解析用户传入的参数（进入当前变量与 OPTLST）
     local OPTLST=" "
     params_parse "$@"
@@ -697,7 +697,7 @@ config_create()
 
     # 确保默认键都在参数表中（用户传入的键已存在）
     local key
-    for key in DISTRIB ARCH SUITE INCLUDE METHOD CHROOT_DIR TARGET_PATH USER_NAME USER_PASSWORD USER_GROUPS MOUNTS SSH_PORT GRAPHICS TARGET_TYPE DISK_SIZE FS_TYPE INIT INIT_LEVEL
+    for key in DISTRIB ARCH SUITE INCLUDE METHOD CHROOT_DIR TARGET_PATH USER_NAME USER_PASSWORD USER_GROUPS MOUNTS SSH_PORT GRAPHICS TARGET_TYPE DISK_SIZE FS_TYPE INIT INIT_LEVEL ZH_CN
     do
         if [ -n "${OPTLST##* ${key} *}" ]; then
             OPTLST="${OPTLST}${key} "
@@ -720,6 +720,8 @@ config_create()
     MOUNTS="${MOUNTS:-}"
     SSH_PORT="${SSH_PORT:-22}"
     GRAPHICS="${GRAPHICS:-}"
+    # 自动中文环境：默认开启，兼容脚本 zh_CN-install.sh 的 locale 设置
+    ZH_CN="${ZH_CN:-true}"
     # 安装方式：directory（目录）/ file（镜像文件）/ ram / partition。
     # 前端“镜像安装”映射为 file；FS_TYPE 默认 ext4（与前端“ext4 镜像”文案一致）。
     TARGET_TYPE="${TARGET_TYPE:-directory}"
@@ -2058,6 +2060,7 @@ helper()
 "  --user-groups=组名列表          辅助组，空格分隔（默认 aid_inet aid_sdcard_rw aid_graphics）" \
 "  --mounts=源:目标                安卓目录挂载到容器，空格分隔多个" \
 "  --ssh-port=端口                 SSH 端口（配合 extra/ssh 组件使用，默认 22）" \
+"  --zh-cn=true|false             自动切换中文环境（默认 true，仅 Debian/Ubuntu/Kali）" \
 "  --graphics=子系统               图形子系统（预留，暂未启用）"
 }
 

@@ -15,7 +15,7 @@ src/
 
 ## 版本
 
-当前版本：**4.1.23**（CLI `VERSION` 与 App `versionCode 40123 / versionName 4.1.23` 保持一致；App 内置 CLI 资源的 `EXTRACT_MARKER` 同步为 4.1.23，版本变化时自动重新解压）。
+当前版本：**4.1.24**（CLI `VERSION` 与 App `versionCode 40124 / versionName 4.1.24` 保持一致；App 内置 CLI 资源的 `EXTRACT_MARKER` 同步为 4.1.24，版本变化时自动重新解压）。
 
 ## 构建
 

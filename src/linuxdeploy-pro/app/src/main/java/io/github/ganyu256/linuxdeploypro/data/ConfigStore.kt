@@ -85,6 +85,8 @@ object ConfigStore {
         put(sb, "USER_NAME", cfg.user.ifBlank { "root" })
         put(sb, "USER_PASSWORD", cfg.password)
         put(sb, "USER_GROUPS", cfg.userGroups)
+        // 自动中文环境：缺省 true（与 CLI 的默认开启保持一致）
+        put(sb, "ZH_CN", if (cfg.zhCn) "true" else "false")
         put(sb, "MOUNTS", cfg.mounts.joinToString(" "))
         put(sb, "SSH_PORT", cfg.sshPort)
         // 初始化系统：sysv 写 INIT_LEVEL；run-parts 写 INIT_PATH（对应 CLI include/init 组件参数）
@@ -158,6 +160,8 @@ object ConfigStore {
             sshEnabled = sshEnabled,
             sshPort = kv["SSH_PORT"] ?: "22",
             password = kv["USER_PASSWORD"] ?: "changeme",
+            // 旧配置没有 ZH_CN 键时默认开启
+            zhCn = (kv["ZH_CN"] ?: "true").lowercase() !in setOf("false", "0", "no", "off"),
             components = components,
             init = when (initRaw) {
                 "run-parts" -> "run-parts"

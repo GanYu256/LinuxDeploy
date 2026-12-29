@@ -1,4 +1,4 @@
-# Linux Deploy CLI 4.1.23
+# Linux Deploy CLI 4.1.24
 
 > 维护：GanYu256 | 全中文日志 | 无配置锁（统一 -c 指定配置） | 只维护 arm64
 
@@ -13,7 +13,7 @@ Linux Deploy CLI 是 LinuxDeploy-Pro 的命令行工具，提供 chroot 容器�
 - 基线：app 锁定版 `79924f593556`（VERSION 2.5.1）
 - 4.0：全面重构——命令层重设计、安全护栏、中文日志
 - 4.1.x：无配置锁（统一 -c 指定配置）、运行状态检测改为容器内 ldstatus 标记进程
-  与配置侧锚点（跨命名空间可靠）、systemctl 初始化模式、版本号统一（当前 4.1.23）
+  与配置侧锚点（跨命名空间可靠）、systemctl 初始化模式、版本号统一（当前 4.1.24）
 - 设计文档：[docs/设计说明.md](docs/设计说明.md)
 
 ## 环境要求
@@ -103,7 +103,15 @@ rootfs 命令:
 
 ## 变更日志
 
-### 4.1.23（2026-12，当前主线）
+### 4.1.24（2026-12，当前主线）
+
+- 新增 `ZH_CN` 配置项（默认 `true`）：部署时自动生成 `en_US.UTF-8` /
+  `zh_CN.UTF-8`，并写入与 `yunzai/zh_CN-install.sh` 一致的完整
+  `/etc/default/locale`（LANG、LANGUAGE、LC_*、LC_ALL）
+- 仅 Debian/Ubuntu/Kali 生效；关闭时保持原有 `LOCALE` 行为
+- 版本号统一为 4.1.24
+
+### 4.1.23（2026-12）
 
 - 修复 `chroot_exec` 直接清空调用方 TMPDIR 的问题：函数体改为子 shell 执行，
   避免后续 `log_exec` 的 `mktemp` 失败
@@ -193,6 +201,7 @@ rootfs 命令:
 | `--dns=` | DNS 服务器，多个用空格分隔 |
 | `--net-trigger=` | 容器内网络变更脚本路径 |
 | `--locale=` | 容器内区域设置 |
+| `--zh-cn=` | 自动切换中文环境（`true`/`false`，默认 `true`；仅 Debian/Ubuntu/Kali） |
 | `--privileged-users=` | 附加权限用户列表，格式 `UID:GID` |
 
 ## 配置管理机制

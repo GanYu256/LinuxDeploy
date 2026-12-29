@@ -267,6 +267,8 @@ fun ConfigDetailScreen(
                         },
                     )
                     HorizontalDivider()
+                    InfoLine("自动中文环境", if (config.zhCn) "已启用" else "未启用")
+                    HorizontalDivider()
                     InfoLine("额外组件", config.components.ifBlank { "core" })
                 }
             }

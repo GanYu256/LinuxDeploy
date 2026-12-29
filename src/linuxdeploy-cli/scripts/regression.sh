@@ -35,6 +35,10 @@ check "chroot_exec 使用子 shell 隔离环境" \
   "grep -A3 '^chroot_exec()' cli.sh | grep -q '^('"
 check "apt_install 显式传播失败" \
   "grep -q 'apt-get install.*|| return 1' include/bootstrap/debian/deploy.sh"
+check "ZH_CN 开关默认开启" \
+  "grep -q 'ZH_CN=\"\${ZH_CN:-true}\"' cli.sh"
+check "locale 组件内置中文环境" \
+  "grep -q 'configure_zh_cn' include/core/locale/deploy.sh"
 
 # 2. 基本命令可用（帮助/列表；无配置锁，容器操作统一 -c 指定）
 check "help" "./cli.sh --help"
