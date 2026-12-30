@@ -1,0 +1,6 @@
+id=adb_wireless_k20pro
+name=无线 ADB (K20 Pro)
+version=v1.0
+versionCode=1
+author=GanYu256
+description=开机自启 adb tcp 5555 · 已配置 Turbo4Pro 密钥

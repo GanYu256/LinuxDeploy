@@ -35,3 +35,17 @@ cd src/linuxdeploy-pro
 ## 许可
 
 GPLv3。CLI 沿袭自 [linuxdeploy](https://github.com/meefik/linuxdeploy) 的 GPLv3 代码进行重构，App 前端为独立实现。
+
+## WiFi 断线自愈
+
+- 脚本：[src/wifi-watchdog.sh](src/wifi-watchdog.sh)
+- 说明：[docs/wifi-watchdog.md](docs/wifi-watchdog.md)
+- 安装后由 root cron 每分钟执行，断开时自动重连 `Redmi_A630_5G`。
+- 这是 k30p 宿主侧的常驻 WiFi 守护，不依赖容器部署流程；部署期间同样在运行。
+
+## k20p 无线 ADB 模块
+
+- 模块源码：[src/k20p-adb-wireless/](src/k20p-adb-wireless/)
+- 功能：k20p 开机自动启动 `adbd` tcp 5555，并把 Turbo4Pro
+  `Scrcpy for Android` 的 ADB 公钥写入 `/data/misc/adb/adb_keys`。
+- 说明：[src/k20p-adb-wireless/README.md](src/k20p-adb-wireless/README.md)
